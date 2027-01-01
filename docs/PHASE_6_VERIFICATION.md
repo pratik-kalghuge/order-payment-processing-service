@@ -1,6 +1,6 @@
 # Phase 6 verification
 
-**Implementation and automated checks complete.** The suite passes 179 tests, including 20 coordinated concurrency/transaction cases, a real Redis/Celery worker scenario, and real HTTP delivery to the consumer. Full-stack startup and clean-checkout verification are recorded with Phase 7.
+**Status: complete.** The suite passes 179 tests, including 20 coordinated concurrency/transaction cases, a real Redis/Celery worker scenario, and real HTTP delivery to the consumer. Full-stack startup and clean-checkout scheduled expiry also passed; see [Phase 7](PHASE_7_VERIFICATION.md).
 
 ## Delivered
 

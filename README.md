@@ -4,7 +4,7 @@ A backend demonstration of correct order reservations, retry-safe mock payments,
 
 **Stack:** Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2 · PostgreSQL 16 · Redis · Celery · Alembic · HTTPX · pytest · Docker Compose.
 
-**Status:** implementation complete through Phase 6; **179 tests pass**. Final clean-checkout verification for Phase 7 is in progress. Payments and gateway behavior are simulated; no real money moves.
+**Status:** all seven phases are complete; **179 tests pass**. A clean checkout built and started successfully, and the full-stack smoke flow verified payment, cancellation, scheduled expiry, and delivered events. Payments and gateway behavior are simulated; no real money moves.
 
 ## What it demonstrates
 
@@ -153,4 +153,4 @@ Alembic creates the schema and seeds these once. Repeating startup does not rese
 - [Phase 6 evidence](docs/PHASE_6_VERIFICATION.md) and [final verification](docs/PHASE_7_VERIFICATION.md).
 - [Original supplied build guide](docs/order-payment-service.md) and earlier phase records in `docs/`.
 
-Phases 1–6 are implemented; Phase 7 clean-checkout verification is in progress. JWT authentication, a real gateway/refunds, signup, frontend, reconciliation, durable consumer deduplication, metrics, CI, and a fulfilment endpoint remain extensions. This is a local engineering demonstration, not a production payment product.
+Phases 1–7 are complete. JWT authentication, a real gateway/refunds, signup, frontend, reconciliation, durable consumer deduplication, metrics, CI, and a fulfilment endpoint remain extensions. This is a local engineering demonstration, not a production payment product.

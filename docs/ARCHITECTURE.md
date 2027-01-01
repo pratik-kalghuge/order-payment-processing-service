@@ -2,7 +2,7 @@
 
 This is the planned architecture from the supplied guide, with implementation decisions to verify during the relevant phases. It describes a local demonstration backend, not a deployed payment system.
 
-**Implemented through Phase 6:** all seven guide routes, durable payment recovery, signed callbacks, the persistent gateway, deduplicating consumer, Celery/Redis delivery, and scheduled expiry. All 179 tests pass, including 20 concurrency cases and a real Redis worker. Final clean-checkout evidence is tracked in [Phase 7](PHASE_7_VERIFICATION.md); delivery/expiry evidence is in [Phase 6](PHASE_6_VERIFICATION.md).
+**Implementation and verification complete:** all seven guide routes, durable payment recovery, signed callbacks, the persistent gateway, deduplicating consumer, Celery/Redis delivery, and scheduled expiry. All 179 tests pass, including 20 concurrency cases and a real Redis worker. The clean-checkout startup and scheduled-expiry smoke flow passed; see [Phase 7](PHASE_7_VERIFICATION.md) and [Phase 6](PHASE_6_VERIFICATION.md).
 
 ## Components
 
@@ -152,10 +152,10 @@ The expiry worker scans every minute by default, processing up to 100 overdue pe
 
 The consumer exposes local health and receipt inspection endpoints. Its thread-safe in-memory dictionary deduplicates stable event IDs while the process lives, preserving the first payload for each ID. Restart clears this demo history. See the [runbook](RUNBOOK.md) for worker commands and dead-event recovery, and [design decisions](DESIGN_DECISIONS.md) for consistency and scaling tradeoffs.
 
-## Decisions to finish during implementation
+## Resolved implementation decisions
 
 - **Phase 1, resolved:** direct dependencies are pinned and verified on Windows Python 3.12 and in the Linux image. A one-shot `migrate` service completes before API startup; development data lives in a named volume and test schemas live in a separate test database.
 - **Phase 5, resolved:** unfinished payment key/hash claims persist with the initiated payment; mock charges and callbacks persist in the gateway volume; unknown/mismatched callbacks are audited and acknowledged; signed early callbacks can bind a valid unclaimed reference.
-- **Phase 7:** document the final implementation, tested recovery guarantees, and demo limitations.
+- **Phase 7, complete:** clean-checkout startup, all 179 tests, and the full-stack smoke flow passed. The [runbook](RUNBOOK.md) and [design decisions](DESIGN_DECISIONS.md) document operation, consistency guarantees, and demo limits.
 
 Implementation references: [SQLAlchemy session lifecycle](https://docs.sqlalchemy.org/en/20/orm/session_basics.html) and [Docker Compose startup ordering](https://docs.docker.com/compose/how-tos/startup-order/).

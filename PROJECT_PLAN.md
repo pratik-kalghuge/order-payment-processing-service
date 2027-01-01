@@ -11,9 +11,9 @@ This plan uses the supplied build guide as the requirements baseline. It separat
 - [x] Phase 4: order idempotency.
 - [x] Phase 5: payments, cancellation, gateway, and webhooks.
 - [x] Phase 6: outbox delivery and automatic expiry.
-- [ ] Phase 7: final verification and handover documentation.
+- [x] Phase 7: final verification and handover documentation.
 
-Phases 0 through 6 are complete. The suite passes 179 tests, including 20 concurrency/transaction cases and real PostgreSQL, Redis/Celery, and HTTP scenarios. Phase 7's clean-checkout verification is in progress. See the [Phase 6 record](docs/PHASE_6_VERIFICATION.md), [Phase 7 record](docs/PHASE_7_VERIFICATION.md), and earlier records in `docs/`.
+All seven implementation phases and Phase 0 planning are complete. The suite passes 179 tests, including 20 concurrency/transaction cases and real PostgreSQL, Redis/Celery, and HTTP scenarios. A clean committed checkout passed startup, the complete suite, and full-stack smoke verification with scheduled expiry. See the [Phase 6 record](docs/PHASE_6_VERIFICATION.md), [Phase 7 record](docs/PHASE_7_VERIFICATION.md), and earlier records in `docs/`.
 
 ## Target project structure
 
@@ -267,7 +267,7 @@ Acceptance gate:
 
 **Goal:** make the finished project reproducible, demonstrable, and easy to explain.
 
-**Status: final verification in progress.** The smoke script, runbook, and design decisions are written. The final acceptance check uses a clean committed checkout and disposable volumes; see the [Phase 7 record](docs/PHASE_7_VERIFICATION.md).
+**Status: complete.** A clean checkout started with fresh disposable volumes, passed all 179 tests, and completed the smoke script including a normal one-minute expiry through beat and the worker. Six events were delivered, with one paid/cancelled/expired order and consistent stock. Runbook and design decisions are complete; see the [Phase 7 record](docs/PHASE_7_VERIFICATION.md).
 
 Deliverables:
 
@@ -312,4 +312,4 @@ JWT authentication, payment reconciliation, a fulfilment endpoint, outbox lag me
 
 ## Immediate next step
 
-Complete Phase 7's clean-checkout startup, regression run, and smoke demonstration with scheduled expiry, then publish the verified repository update. No further feature phase is required for the original scope.
+The original project scope is complete and ready for handover. Follow the README for setup, the runbook for operation, and the smoke script for repeatable verification. Future extensions are optional and require a separate scope decision.
