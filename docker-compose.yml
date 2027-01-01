@@ -74,6 +74,57 @@ services:
       timeout: 3s
       retries: 10
 
+  consumer:
+    <<: *app
+    command: ["uvicorn", "mock_consumer.main:app", "--host", "0.0.0.0", "--port", "9001"]
+    ports:
+      - "127.0.0.1:${CONSUMER_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9001/health', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    <<: *app
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=2", "--hostname=worker@%h"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      consumer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app:celery_app inspect ping --destination worker@$$HOSTNAME --timeout 3"]
+      interval: 15s
+      timeout: 8s
+      retries: 10
+      start_period: 10s
+
+  beat:
+    <<: *app
+    command: ["celery", "-A", "app.workers.celery_app:celery_app", "beat", "--loglevel=info", "--pidfile=/tmp/celerybeat.pid", "--schedule=/tmp/celerybeat-schedule"]
+    depends_on:
+      worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; import os; os.kill(int(Path('/tmp/celerybeat.pid').read_text()), 0)"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  test-redis:
+    image: redis:7
+    profiles: ["test"]
+    ports:
+      - "127.0.0.1:${TEST_REDIS_PORT:-56379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
   test-db:
     image: postgres:16
     profiles: ["test"]
@@ -98,9 +149,12 @@ services:
     environment:
       TEST_DATABASE_URL: postgresql+psycopg://test:test@test-db:5432/orders_test
       REQUIRE_DATABASE_TESTS: "1"
+      TEST_REDIS_URL: redis://test-redis:6379/0
       PYTHONDONTWRITEBYTECODE: "1"
     depends_on:
       test-db:
+        condition: service_healthy
+      test-redis:
         condition: service_healthy
 
 volumes:

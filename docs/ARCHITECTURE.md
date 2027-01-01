@@ -2,7 +2,7 @@
 
 This is the planned architecture from the supplied guide, with implementation decisions to verify during the relevant phases. It describes a local demonstration backend, not a deployed payment system.
 
-**Implemented through Phase 5:** product/order APIs, durable idempotent payment initiation, cancellation, signed/deduplicated webhooks, and the persistent mock gateway. All seven guide routes are implemented. Sixteen concurrency/transaction scenarios and five real HTTP gateway scenarios cover the payment flow as part of 155 passing tests. The consumer and Celery workers remain future-phase work. See the [Phase 5 verification](PHASE_5_VERIFICATION.md) and earlier milestone records.
+**Implemented through Phase 6:** all seven guide routes, durable payment recovery, signed callbacks, the persistent gateway, deduplicating consumer, Celery/Redis delivery, and scheduled expiry. All 179 tests pass, including 20 concurrency cases and a real Redis worker. Final clean-checkout evidence is tracked in [Phase 7](PHASE_7_VERIFICATION.md); delivery/expiry evidence is in [Phase 6](PHASE_6_VERIFICATION.md).
 
 ## Components
 
@@ -140,15 +140,17 @@ A success after cancellation, expiry, or payment failure creates `payment.needs_
 
 Unknown payment IDs and amount/reference mismatches are logged, retained in `webhook_events`, and acknowledged with 200. No business state changes. A signed early callback can bind a reference before the initiation response arrives if it is not assigned to another payment. Once assigned, the reference must match. Duplicate event IDs are acknowledged without processing the payload again; event IDs are treated as immutable.
 
-If a callback finds a pending order past its deadline, it expires the order, releases stock, and records `order.expired` in that same transaction before applying late-success handling. A new payment initiation after the deadline is rejected. The periodic expiry sweep for abandoned orders is still Phase 6 work.
+If a callback finds a pending order past its deadline, it expires the order, releases stock, and records `order.expired` in that same transaction before late-success handling. A new payment initiation after the deadline is rejected. The periodic sweep now also expires abandoned orders without callbacks.
 
 ## Event delivery and expiry
 
-Business changes currently insert outbox rows in their own transaction; rows remain pending. Planned for Phase 6, background delivery selects due rows with `FOR UPDATE SKIP LOCKED`, sends small batches with bounded timeouts, and records success or exponential retries. Eight failed delivery attempts lead to `DEAD`.
+Business changes insert outbox rows in the same transaction as their state changes. The delivery task selects at most 20 due pending rows with `FOR UPDATE SKIP LOCKED`, sends stable-ID envelopes with 3-second HTTP timeouts, and records SENT or exponential retries. Non-2xx responses are failures. Failed attempts back off by `2 ** attempts` seconds; the eighth failure leads to DEAD. One beat scheduler polls every 2 seconds by default. Worker children replace inherited database pools after fork; late acknowledgements and worker-loss redelivery complement the durable database records.
 
 Delivery is at least once. A send followed by a crash before commit can be delivered again. Consumers deduplicate by event ID; ordering is not guaranteed after retries. The supplied in-memory consumer is sufficient for a demo but forgets its IDs on restart.
 
-The planned expiry worker selects overdue pending orders every minute, locks them, releases reservations, changes state, and inserts events in one transaction. The configured default deadline is 15 minutes. It can reuse `orders.expire_if_due`, already used by callbacks. Expiry, cancellation, and callbacks follow the same order-before-inventory locking rule.
+The expiry worker scans every minute by default, processing up to 100 overdue pending orders. Each order has its own transaction: select one row with `SKIP LOCKED`, release sorted inventory reservations, change state, insert `order.expired`, and commit before selecting another. Selection and deadline evaluation use the database clock. This avoids accumulating inventory locks across unrelated orders. The default deadline is 15 minutes. It reuses the callback expiry helper and the order-before-inventory rule.
+
+The consumer exposes local health and receipt inspection endpoints. Its thread-safe in-memory dictionary deduplicates stable event IDs while the process lives, preserving the first payload for each ID. Restart clears this demo history. See the [runbook](RUNBOOK.md) for worker commands and dead-event recovery, and [design decisions](DESIGN_DECISIONS.md) for consistency and scaling tradeoffs.
 
 ## Decisions to finish during implementation
 

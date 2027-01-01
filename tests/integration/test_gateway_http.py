@@ -1,14 +1,10 @@
 """Real HTTP between two Uvicorn servers, with isolated PostgreSQL and SQLite."""
 
 import asyncio
-import socket
-import threading
 import time
-from contextlib import contextmanager
 
 import httpx
 import pytest
-import uvicorn
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -16,29 +12,9 @@ from app.models import Inventory, Order, Outbox, Payment, WebhookEvent
 from app.services.gateway import GatewayClient, get_gateway
 from mock_gateway.main import GatewaySettings, create_gateway_app
 from mock_gateway.store import ChargeStore
+from conftest import http_server
 
 pytestmark = [pytest.mark.integration, pytest.mark.anyio]
-
-
-@contextmanager
-def http_server(application):
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    port = listener.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(application, log_level="error", lifespan="on"))
-    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 5
-        while not server.started and thread.is_alive() and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert server.started, "Local test server did not start"
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        server.should_exit = True
-        thread.join(timeout=5)
-        listener.close()
-        assert not thread.is_alive(), "Local test server did not shut down"
 
 
 @pytest.mark.parametrize("mode", ["success", "fail", "duplicate", "stale"])

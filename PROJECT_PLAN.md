@@ -10,14 +10,14 @@ This plan uses the supplied build guide as the requirements baseline. It separat
 - [x] Phase 3: inventory concurrency and transaction safety.
 - [x] Phase 4: order idempotency.
 - [x] Phase 5: payments, cancellation, gateway, and webhooks.
-- [ ] Phase 6: outbox delivery and automatic expiry.
+- [x] Phase 6: outbox delivery and automatic expiry.
 - [ ] Phase 7: final verification and handover documentation.
 
-Phases 0 through 5 are complete. The full suite passes 155 tests, including sixteen concurrency/transaction scenarios and five real HTTP gateway scenarios using isolated PostgreSQL 16. See the [Phase 1 record](docs/PHASE_1_VERIFICATION.md), [Phase 2 record](docs/PHASE_2_VERIFICATION.md), [Phase 3 record](docs/PHASE_3_VERIFICATION.md), [Phase 4 record](docs/PHASE_4_VERIFICATION.md), and [Phase 5 record](docs/PHASE_5_VERIFICATION.md). Acceptance checks for later phases describe work still to implement and verify.
+Phases 0 through 6 are complete. The suite passes 179 tests, including 20 concurrency/transaction cases and real PostgreSQL, Redis/Celery, and HTTP scenarios. Phase 7's clean-checkout verification is in progress. See the [Phase 6 record](docs/PHASE_6_VERIFICATION.md), [Phase 7 record](docs/PHASE_7_VERIFICATION.md), and earlier records in `docs/`.
 
 ## Target project structure
 
-The directories and Phase 1-5 files now exist. Files assigned to Phases 6-7 below remain planned deliverables. Empty future-phase directories retain `.gitkeep` placeholders.
+The implementation, worker/consumer services, smoke script, and handover documents now exist. The tree records the phase that introduced each component.
 
 ```text
 Order and Payment Processing Service/
@@ -57,6 +57,7 @@ Order and Payment Processing Service/
 |   |   |-- gateway.py                   # Phase 5 bounded HTTP client
 |   |   |-- signatures.py                # Phase 5 raw-body HMAC format
 |   |   |-- webhooks.py                  # Phase 5 transactional callback processing
+|   |   |-- expiry.py                    # Phase 6 per-order expiry transactions
 |   |   `-- outbox.py                    # Phase 2 event insertion; Phase 6 delivery
 |   `-- workers/
 |       |-- __init__.py
@@ -88,6 +89,10 @@ Order and Payment Processing Service/
     |-- PHASE_3_VERIFICATION.md           # Phase 3 results and transaction review
     |-- PHASE_4_VERIFICATION.md           # Phase 4 replay and concurrency results
     |-- PHASE_5_VERIFICATION.md           # Phase 5 payments, callbacks, gateway and races
+    |-- PHASE_6_VERIFICATION.md           # Delivery, expiry, and Redis worker evidence
+    |-- PHASE_7_VERIFICATION.md           # Final clean-checkout and smoke evidence
+    |-- DESIGN_DECISIONS.md               # Tradeoffs and scaling discussion
+    |-- RUNBOOK.md                        # Operations and handover
     `-- order-payment-service.md         # Unchanged supplied guide
 ```
 
@@ -235,6 +240,8 @@ Resolved policy: unknown payments and amount/reference mismatches are audited an
 
 **Goal:** deliver recorded events independently of API requests and release abandoned reservations.
 
+**Status: complete.** Delivery/backoff/dead-letter handling, consumer deduplication, worker entry points, per-order expiry, and race checks passed. All 179 tests pass, including the real Redis-backed worker. The Compose stack is healthy. See the [Phase 6 record](docs/PHASE_6_VERIFICATION.md).
+
 Deliverables:
 
 - Add Celery worker and beat configuration, using Redis as the broker.
@@ -259,6 +266,8 @@ Acceptance gate:
 ## Phase 7 - Final verification and handover
 
 **Goal:** make the finished project reproducible, demonstrable, and easy to explain.
+
+**Status: final verification in progress.** The smoke script, runbook, and design decisions are written. The final acceptance check uses a clean committed checkout and disposable volumes; see the [Phase 7 record](docs/PHASE_7_VERIFICATION.md).
 
 Deliverables:
 
@@ -303,4 +312,4 @@ JWT authentication, payment reconciliation, a fulfilment endpoint, outbox lag me
 
 ## Immediate next step
 
-Phase 5 is complete. Next is Phase 6: Celery worker/beat, transactional outbox delivery and retries, a deduplicating mock consumer, and scheduled expiry of unpaid orders. Reuse the existing order-before-inventory lock rule and inline expiry helper.
+Complete Phase 7's clean-checkout startup, regression run, and smoke demonstration with scheduled expiry, then publish the verified repository update. No further feature phase is required for the original scope.

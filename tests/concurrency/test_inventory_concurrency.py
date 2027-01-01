@@ -5,6 +5,7 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from threading import Event, Lock
+from threading import Barrier, local
 from uuid import UUID
 
 import httpx
@@ -20,6 +21,8 @@ from app.main import create_app
 from app.models import IdempotencyKey, Inventory, Order, OrderItem, Outbox, Payment, WebhookEvent
 from app.schemas import OrderCreate
 from app.services import orders, outbox
+from app.services import expiry, webhooks
+from app.schemas import PaymentWebhook
 from app.services.gateway import get_gateway
 from conftest import FakeGateway, signed_payload
 
@@ -518,3 +521,120 @@ async def test_cancellation_can_complete_while_gateway_call_is_in_flight(concurr
         assert connection.scalar(select(Order.status)) == "CANCELLED"
         assert connection.scalar(select(Payment.refund_required)) is True
         assert connection.execute(select(Inventory.available, Inventory.reserved).where(Inventory.product_id == 1)).one() == (20, 0)
+
+
+async def test_overlapping_dispatchers_skip_each_others_locked_events(concurrent_api):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    api = concurrent_api
+    first, second = uuid4(), uuid4()
+    with api.engine.begin() as connection:
+        connection.execute(Outbox.__table__.insert(), [
+            {"id": first, "event_type": "first", "payload": {}, "created_at": datetime.now(UTC) - timedelta(seconds=2)},
+            {"id": second, "event_type": "second", "payload": {}, "created_at": datetime.now(UTC)},
+        ])
+    entered, release = Event(), Event()
+    received = []
+
+    def transport(request):
+        import json
+        identifier = json.loads(request.content)["id"]
+        received.append(identifier)
+        if identifier == str(first):
+            entered.set()
+            assert release.wait(10)
+        return httpx.Response(200)
+
+    def deliver():
+        with Session(api.engine, autoflush=False) as session:
+            return outbox.deliver_due_events(session, "http://consumer", batch_size=1, transport=httpx.MockTransport(transport))
+
+    pending = asyncio.create_task(asyncio.to_thread(deliver))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        other = await asyncio.wait_for(asyncio.to_thread(deliver), timeout=5)
+        assert other["sent"] == 1
+        with api.engine.connect() as connection:
+            assert connection.scalar(select(Outbox.status).where(Outbox.id == second)) == "SENT"
+            assert connection.scalar(select(Outbox.status).where(Outbox.id == first)) == "PENDING"
+    finally:
+        release.set()
+        await asyncio.wait_for(pending, timeout=10)
+    assert set(received) == {str(first), str(second)} and len(received) == 2
+
+
+async def test_overlapping_expiry_workers_release_each_order_once(concurrent_api, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    api = concurrent_api
+    with Session(api.engine, autoflush=False, expire_on_commit=False) as session:
+        for index in range(4):
+            products = [1, 2] if index % 2 == 0 else [2, 1]
+            orders.create_order(session, "expiry", OrderCreate(items=[{"product_id": pid, "quantity": 1} for pid in products]), 15, str(uuid4()))
+    with api.engine.begin() as connection:
+        connection.execute(update(Order).values(expires_at=datetime.now(UTC) - timedelta(minutes=1)))
+    gate, thread_state = Barrier(2, timeout=5), local()
+    original = expiry.expire_if_due
+
+    def coordinated(db, order, **kwargs):
+        if not getattr(thread_state, "started", False):
+            thread_state.started = True
+            gate.wait()
+        return original(db, order, **kwargs)
+
+    monkeypatch.setattr(expiry, "expire_if_due", coordinated)
+
+    def run():
+        with Session(api.engine, autoflush=False) as session:
+            return expiry.expire_due_orders(session)
+
+    counts = await asyncio.wait_for(asyncio.gather(asyncio.to_thread(run), asyncio.to_thread(run)), timeout=15)
+    assert sum(counts) == 4
+    with api.engine.connect() as connection:
+        assert connection.scalars(select(Order.status)).all() == ["EXPIRED"] * 4
+        assert connection.execute(select(Inventory.available, Inventory.reserved).where(Inventory.product_id == 1)).one() == (20, 0)
+        assert connection.execute(select(Inventory.available, Inventory.reserved).where(Inventory.product_id == 2)).one() == (50, 0)
+        assert len(connection.scalars(select(Outbox.id).where(Outbox.event_type == "order.expired")).all()) == 4
+
+
+@pytest.mark.parametrize("rival", ["success", "cancel"])
+async def test_expiry_racing_callback_or_cancellation_settles_stock_once(concurrent_api, rival):
+    from datetime import UTC, datetime, timedelta
+
+    api, gateway = concurrent_api, FakeGateway()
+    api.application.dependency_overrides[get_gateway] = lambda: gateway
+    order = await payment_order(api)
+    payment = (await api.client.post(f'/orders/{order["id"]}/pay', headers={
+        "X-Customer-Id": "payment-buyer", "Idempotency-Key": "pay",
+    })).json()
+    with api.engine.begin() as connection:
+        connection.execute(update(Order).values(expires_at=datetime.now(UTC) - timedelta(seconds=1)))
+    gate = Barrier(2, timeout=5)
+
+    def sweep():
+        gate.wait()
+        with Session(api.engine, autoflush=False) as session:
+            return expiry.expire_due_orders(session)
+
+    def compete():
+        gate.wait()
+        with Session(api.engine, autoflush=False) as session:
+            if rival == "success":
+                webhooks.process_event(session, PaymentWebhook(event_id="expiry-race", payment_id=payment["payment_id"],
+                    gateway_ref=payment["gateway_ref"], type="payment.succeeded", amount_paise=payment["amount_paise"]))
+            else:
+                try:
+                    orders.cancel_order(session, "payment-buyer", UUID(order["id"]))
+                except ServiceError as error:
+                    assert error.code == "INVALID_STATE"
+
+    await asyncio.wait_for(asyncio.gather(asyncio.to_thread(sweep), asyncio.to_thread(compete)), timeout=15)
+    with api.engine.connect() as connection:
+        status = connection.scalar(select(Order.status))
+        assert status in ({"EXPIRED"} if rival == "success" else {"EXPIRED", "CANCELLED"})
+        assert connection.execute(select(Inventory.available, Inventory.reserved).where(Inventory.product_id == 1)).one() == (20, 0)
+        events = connection.scalars(select(Outbox.event_type)).all()
+        assert events.count("order.expired") + events.count("order.cancelled") == 1
+        assert events.count("payment.needs_refund") == int(rival == "success")

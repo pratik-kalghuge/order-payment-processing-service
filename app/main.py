@@ -28,7 +28,7 @@ class HealthResponse(BaseModel):
 def create_app() -> FastAPI:
     application = FastAPI(
         title="Order and Payment Processing Service",
-        version="0.5.0",
+        version="0.7.0",
         description=(
             "Products and order reservations. X-Customer-Id is a demo identity header, "
             "not real authentication. Order creation requires Idempotency-Key for safe retries."

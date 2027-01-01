@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     gateway_url: HttpUrl = "http://localhost:9000"
     consumer_url: HttpUrl = "http://localhost:9001"
     order_ttl_minutes: int = Field(default=15, ge=1)
+    outbox_poll_interval_seconds: float = Field(default=2, gt=0, allow_inf_nan=False)
+    expiry_sweep_interval_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)
 
     @field_validator("database_url")
     @classmethod

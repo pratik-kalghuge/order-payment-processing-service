@@ -90,9 +90,9 @@ def cancel_order(db: Session, customer_id: str, order_id: UUID) -> OrderCreated:
     return response
 
 
-def expire_if_due(db: Session, order: Order) -> bool:
-    """Used by callbacks now and by the scheduled expiry job in Phase 6."""
-    if order.status != "PENDING_PAYMENT" or order.expires_at > datetime.now(UTC):
+def expire_if_due(db: Session, order: Order, *, now: datetime | None = None) -> bool:
+    """Caller holds the order lock; state, stock, and event commit together."""
+    if order.status != "PENDING_PAYMENT" or order.expires_at > (now or datetime.now(UTC)):
         return False
     state.transition(order, "EXPIRED")
     inventory.settle_reservation(db, order.id, release=True)

@@ -3,6 +3,9 @@
 import os
 import json
 import time
+import socket
+import threading
+from contextlib import contextmanager
 from collections.abc import Generator
 from pathlib import Path
 from uuid import uuid4
@@ -10,6 +13,7 @@ from threading import Lock
 
 import pytest
 import httpx
+import uvicorn
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, create_engine
@@ -24,6 +28,27 @@ from app.services.gateway import get_gateway
 from app.services.signatures import sign
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+@contextmanager
+def http_server(application):
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(application, log_level="error", lifespan="on"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 5
+        while not server.started and thread.is_alive() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert server.started, "Local test server did not start"
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+        listener.close()
+        assert not thread.is_alive(), "Local test server did not shut down"
 
 
 def validate_test_database_url(value: str, application_url: str) -> URL:
