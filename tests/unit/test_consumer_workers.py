@@ -39,12 +39,13 @@ def test_worker_intervals_are_positive_and_finite(field, value):
 
 
 def test_worker_tasks_and_periodic_schedule_are_registered():
-    settings = Settings(_env_file=None, webhook_secret="test")
+    settings = Settings(_env_file=None, webhook_secret="test",
+        outbox_poll_interval_seconds=0.3, expiry_sweep_interval_seconds=4)
     application = create_celery_app(settings, broker_url="memory://")
     try:
         assert {"orders.deliver_outbox", "orders.expire_unpaid"} <= set(application.tasks)
-        assert application.conf.beat_schedule["deliver-pending-events"]["schedule"] == 2
-        assert application.conf.beat_schedule["expire-unpaid-orders"]["schedule"] == 60
+        assert application.conf.beat_schedule["deliver-pending-events"]["schedule"] == 0.3
+        assert application.conf.beat_schedule["expire-unpaid-orders"]["schedule"] == 4
         assert application.conf.task_acks_late and application.conf.task_reject_on_worker_lost
         assert application.conf.accept_content == ["json"]
     finally:

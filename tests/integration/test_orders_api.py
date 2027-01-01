@@ -61,7 +61,8 @@ async def test_create_and_get_order_commit_stock_items_and_event(api_client, db_
     order_id = UUID(body["id"])
     assert body["status"] == "PENDING_PAYMENT"
     assert body["total_paise"] == 249900 + 2 * 49900
-    assert before + timedelta(minutes=15) <= datetime.fromisoformat(body["expires_at"]) <= datetime.now(UTC) + timedelta(minutes=15)
+    ttl = timedelta(minutes=get_settings().order_ttl_minutes)
+    assert before + ttl <= datetime.fromisoformat(body["expires_at"]) <= datetime.now(UTC) + ttl
 
     fetched = await api_client.get(f"/orders/{order_id}", headers=OWNER)
     assert fetched.status_code == 200
